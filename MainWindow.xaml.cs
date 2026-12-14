@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using Microsoft.Win32;
@@ -20,8 +21,10 @@ public partial class MainWindow : Window
         {
             App.Log("MainWindow initializing");
             Settings.Load();
+            bool firstRun = IsFirstRun();
             InitializeComponent();
             LoadAvailableLayouts();
+            _ = InitStartupCheckboxAsync(firstRun);
 
             // Monitor for language changes
             InputLanguageManager.Current.InputLanguageChanged += OnInputLanguageChanged;
@@ -80,25 +83,6 @@ public partial class MainWindow : Window
 
         OverlayCheckbox.IsChecked = Settings.ShowOverlay;
         AccentCheckbox.IsChecked = Settings.AccentHoldEnabled;
-
-        // Initialize startup checkbox - default to enabled on first run
-        bool startupEnabled = IsStartupEnabled();
-        bool firstRun = IsFirstRun();
-
-        if (firstRun)
-        {
-            // On first run, enable startup by default
-            StartupCheckbox.IsChecked = true;
-            if (!startupEnabled)
-            {
-                SetStartupEnabled(true);
-            }
-            MarkFirstRunComplete();
-        }
-        else
-        {
-            StartupCheckbox.IsChecked = startupEnabled;
-        }
 
         // Determine initial selections
         long layout1Hkl = selectLayout1 ?? Settings.Layout1;
@@ -253,46 +237,39 @@ public partial class MainWindow : Window
         Settings.Save();
     }
 
-    private void StartupCheckbox_Changed(object sender, RoutedEventArgs e)
+    private bool _updatingStartupCheckbox;
+
+    private async Task InitStartupCheckboxAsync(bool firstRun)
     {
-        if (_isLoading) return;
-        SetStartupEnabled(StartupCheckbox.IsChecked ?? true);
+        // Turn on "Run at startup" the first time the user opens the app;
+        // after that, respect whatever they chose (including in Task Manager).
+        bool enabled = firstRun
+            ? await StartupManager.SetEnabledAsync(true)
+            : await StartupManager.IsEnabledAsync();
+        SetStartupCheckbox(enabled);
     }
 
-    private static void SetStartupEnabled(bool enabled)
+    private void SetStartupCheckbox(bool value)
     {
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", writable: true);
-            if (key == null) return;
-
-            if (enabled)
-            {
-                string exePath = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName ?? "";
-                if (!string.IsNullOrEmpty(exePath))
-                {
-                    // Add --minimized flag so it starts in background
-                    key.SetValue("Capstan", $"\"{exePath}\" --minimized");
-                }
-            }
-            else
-            {
-                key.DeleteValue("Capstan", throwOnMissingValue: false);
-            }
-        }
-        catch { }
+        _updatingStartupCheckbox = true;
+        StartupCheckbox.IsChecked = value;
+        _updatingStartupCheckbox = false;
     }
 
-    private static bool IsStartupEnabled()
+    private async void StartupCheckbox_Changed(object sender, RoutedEventArgs e)
     {
-        try
+        if (_isLoading || _updatingStartupCheckbox) return;
+        bool requested = StartupCheckbox.IsChecked ?? false;
+        bool actual = await StartupManager.SetEnabledAsync(requested);
+        if (actual != requested)
         {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
-            return key?.GetValue("Capstan") != null;
-        }
-        catch
-        {
-            return false;
+            SetStartupCheckbox(actual);
+            if (requested)
+            {
+                MessageBox.Show(this,
+                    "Windows didn't allow Capstan to run at startup. If you turned it off in Task Manager > Startup apps, turn it back on there.",
+                    "Capstan", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
         }
     }
 
@@ -307,15 +284,6 @@ public partial class MainWindow : Window
         {
             return true;
         }
-    }
-
-    private static void MarkFirstRunComplete()
-    {
-        try
-        {
-            Registry.CurrentUser.CreateSubKey(@"Software\Capstan");
-        }
-        catch { }
     }
 
     private void OpenLanguageSettings_Click(object sender, RoutedEventArgs e)

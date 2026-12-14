@@ -16,8 +16,6 @@ public class KeyboardHook
     private static LowLevelKeyboardProc? _proc;
     private static LanguageOverlay? _overlay;
     private static IntPtr _hookId = IntPtr.Zero;
-    private static bool _isLayout2 = false;
-    private static int _cycleIndex = 0;
 
     public KeyboardHook(LanguageOverlay overlay)
     {
@@ -86,14 +84,17 @@ public class KeyboardHook
 
                 if (vkCode == VK_CAPITAL && Settings.HookEnabled)
                 {
+                    // Decide from the layout the focused app is really using, so the
+                    // toggle can't drift when the user switches layouts another way.
+                    long current = GetForegroundLayout();
+
                     if (Settings.CycleAllLayouts)
                     {
-                        CycleToNextLayout();
+                        CycleToNextLayout(current);
                     }
                     else
                     {
-                        _isLayout2 = !_isLayout2;
-                        SwitchToLayout(_isLayout2 ? Settings.Layout2 : Settings.Layout1);
+                        SwitchToLayout(current == Settings.Layout1 ? Settings.Layout2 : Settings.Layout1);
                     }
 
                     return (IntPtr)1;
@@ -108,13 +109,30 @@ public class KeyboardHook
         return CallNextHookEx(_hookId, nCode, wParam, lParam);
     }
 
-    private static void CycleToNextLayout()
-    {
-        if (Settings.AllLayoutsOrdered.Count == 0) return;
+    // The layout change is posted asynchronously, so for a quick second press
+    // trust what we just asked for over what the window still reports.
+    private static long _lastRequested;
+    private static long _lastRequestTick;
 
-        _cycleIndex = (_cycleIndex + 1) % Settings.AllLayoutsOrdered.Count;
-        var layout = Settings.AllLayoutsOrdered[_cycleIndex];
-        SwitchToLayout(layout.Hkl);
+    private static long GetForegroundLayout()
+    {
+        if (_lastRequested != 0 && Environment.TickCount64 - _lastRequestTick < 500)
+        {
+            return _lastRequested;
+        }
+
+        uint threadId = GetWindowThreadProcessId(GetForegroundWindow(), out _);
+        return GetKeyboardLayout(threadId).ToInt64();
+    }
+
+    private static void CycleToNextLayout(long current)
+    {
+        var layouts = Settings.AllLayoutsOrdered;
+        if (layouts.Count == 0) return;
+
+        int index = layouts.FindIndex(l => l.Hkl == current);
+        var next = layouts[(index + 1) % layouts.Count];
+        SwitchToLayout(next.Hkl);
     }
 
     private static void SwitchToLayout(long hklValue)
@@ -124,6 +142,8 @@ public class KeyboardHook
             if (hklValue == 0) return;
 
             IntPtr hkl = new IntPtr(hklValue);
+            _lastRequested = hklValue;
+            _lastRequestTick = Environment.TickCount64;
 
             // Activate the keyboard layout system-wide
             ActivateKeyboardLayout(hkl, KLF_SETFORPROCESS);
@@ -134,7 +154,8 @@ public class KeyboardHook
 
             if (Settings.ShowOverlay)
             {
-                Application.Current.Dispatcher.Invoke(DispatcherPriority.Send, () =>
+                // Never block the hook on UI work: queue it and return.
+                Application.Current.Dispatcher.InvokeAsync(() =>
                 {
                     string displayName = hklValue.ToString("X8");
                     if (Settings.InstalledLayouts.TryGetValue(hklValue, out var layout))
@@ -142,7 +163,7 @@ public class KeyboardHook
                         displayName = layout.DisplayName;
                     }
                     _overlay?.Flash(displayName);
-                });
+                }, DispatcherPriority.Send);
             }
         }
         catch (Exception ex)
@@ -176,6 +197,12 @@ public class KeyboardHook
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetKeyboardLayout(uint idThread);
 
     [DllImport("user32.dll")]
     private static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);

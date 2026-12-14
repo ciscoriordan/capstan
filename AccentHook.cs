@@ -116,27 +116,17 @@ public class AccentHook
             int msg = wParam.ToInt32();
             if (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN)
             {
-                // Check if click is outside overlay
+                // Check if click is outside overlay. Done on the UI thread after the
+                // hook returns, so the mouse is never held up.
                 GetCursorPos(out POINT pt);
 
-                bool clickedInOverlay = false;
-                Application.Current.Dispatcher.Invoke(() =>
+                Application.Current.Dispatcher.InvokeAsync(() =>
                 {
-                    if (_overlay != null && _overlay.IsVisible)
+                    if (_overlay != null && _overlay.IsVisible && !_overlay.ContainsScreenPoint(pt.X, pt.Y))
                     {
-                        double left = _overlay.Left;
-                        double top = _overlay.Top;
-                        double right = left + _overlay.ActualWidth;
-                        double bottom = top + _overlay.ActualHeight;
-
-                        clickedInOverlay = pt.X >= left && pt.X <= right && pt.Y >= top && pt.Y <= bottom;
+                        _overlay.Cancel();
                     }
                 });
-
-                if (!clickedInOverlay)
-                {
-                    Application.Current.Dispatcher.Invoke(() => _overlay?.Cancel());
-                }
             }
         }
         return CallNextHookEx(_mouseHookId, nCode, wParam, lParam);
@@ -163,6 +153,22 @@ public class AccentHook
         }
     }
 
+    // Looking up a process name is slow and this runs inside the keyboard hook,
+    // so remember the answer for the last foreground process.
+    private static uint _cachedPid;
+    private static string _cachedProcessName = "";
+
+    private static string GetProcessName(uint processId)
+    {
+        if (processId != _cachedPid)
+        {
+            using var process = System.Diagnostics.Process.GetProcessById((int)processId);
+            _cachedProcessName = process.ProcessName.ToLowerInvariant();
+            _cachedPid = processId;
+        }
+        return _cachedProcessName;
+    }
+
     private static bool IsLikelyTextInput()
     {
         try
@@ -173,8 +179,7 @@ public class AccentHook
             // Check process name - exclude known games
             try
             {
-                var process = System.Diagnostics.Process.GetProcessById((int)processId);
-                string processName = process.ProcessName.ToLower();
+                string processName = GetProcessName(processId);
 
                 // Known game processes - definitely not text input
                 if (processName.Contains("pubg") || processName.Contains("tslgame") ||
@@ -294,7 +299,8 @@ public class AccentHook
             // Update case in overlay when shift state changes
             if (_overlayVisible && _shiftPressed != wasShiftPressed)
             {
-                Application.Current.Dispatcher.Invoke(() => _overlay?.SetUppercase(_shiftPressed));
+                bool upper = _shiftPressed;
+                Application.Current.Dispatcher.InvokeAsync(() => _overlay?.SetUppercase(upper));
             }
 
             return CallNextHookEx(_keyboardHookId, nCode, wParam, lParam);
@@ -307,7 +313,7 @@ public class AccentHook
             {
                 if (vkCode == VK_TAB || vkCode == VK_RIGHT)
                 {
-                    Application.Current.Dispatcher.Invoke(() =>
+                    Application.Current.Dispatcher.InvokeAsync(() =>
                     {
                         if (_shiftPressed)
                             _overlay?.SelectPrevious();
@@ -318,17 +324,17 @@ public class AccentHook
                 }
                 else if (vkCode == VK_LEFT)
                 {
-                    Application.Current.Dispatcher.Invoke(() => _overlay?.SelectPrevious());
+                    Application.Current.Dispatcher.InvokeAsync(() => _overlay?.SelectPrevious());
                     return (IntPtr)1;
                 }
                 else if (vkCode == VK_RETURN || vkCode == VK_SPACE)
                 {
-                    Application.Current.Dispatcher.Invoke(() => _overlay?.Confirm());
+                    Application.Current.Dispatcher.InvokeAsync(() => _overlay?.Confirm());
                     return (IntPtr)1;
                 }
                 else if (vkCode == VK_ESCAPE)
                 {
-                    Application.Current.Dispatcher.Invoke(() => _overlay?.Cancel());
+                    Application.Current.Dispatcher.InvokeAsync(() => _overlay?.Cancel());
                     return (IntPtr)1;
                 }
                 else if (vkCode >= 0x31 && vkCode <= 0x39) // 1-9
@@ -338,7 +344,7 @@ public class AccentHook
                     if (_originalKeyReleased)
                     {
                         int number = vkCode - 0x30;
-                        Application.Current.Dispatcher.Invoke(() => _overlay?.SelectByNumber(number));
+                        Application.Current.Dispatcher.InvokeAsync(() => _overlay?.SelectByNumber(number));
                     }
                     return (IntPtr)1;
                 }
@@ -350,7 +356,7 @@ public class AccentHook
                 else
                 {
                     // Any other key cancels overlay
-                    Application.Current.Dispatcher.Invoke(() => _overlay?.Cancel());
+                    Application.Current.Dispatcher.InvokeAsync(() => _overlay?.Cancel());
 
                     // Check if this new key is accentable
                     char c = VkCodeToChar(vkCode, _shiftPressed);

@@ -159,6 +159,24 @@ public partial class AccentOverlay : Window
         _topmostTimer.Start();
     }
 
+    /// <summary>Hit-test in physical screen pixels (as the mouse hook reports them).</summary>
+    public bool ContainsScreenPoint(int x, int y)
+    {
+        if (_hwnd == IntPtr.Zero || !GetWindowRect(_hwnd, out var r))
+            return false;
+        return x >= r.Left && x < r.Right && y >= r.Top && y < r.Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WinRect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr hWnd, out WinRect lpRect);
+
     private void ForceTopmost()
     {
         if (_hwnd == IntPtr.Zero)
