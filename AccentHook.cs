@@ -40,7 +40,7 @@ public class AccentHook
     private static int _currentVkCode = 0;
     private static char _currentChar = '\0';
     private static bool _isLongPressing = false;
-    private static bool _overlayVisible = false;
+    private static volatile bool _overlayVisible = false;
     private static bool _shiftPressed = false;
     private static bool _originalKeyReleased = false;  // Track if original key was released before allowing number select
 
@@ -257,9 +257,13 @@ public class AccentHook
         _overlayVisible = true;
         _originalKeyReleased = false;  // Require key release before number selection
 
-        Application.Current.Dispatcher.Invoke(() =>
+        char baseChar = _currentChar;
+        bool upper = _shiftPressed;
+
+        // Runs on the hook thread; the overlay belongs to the UI thread.
+        Application.Current.Dispatcher.InvokeAsync(() =>
         {
-            _overlay?.Show(_currentChar, _shiftPressed,
+            _overlay?.Show(baseChar, upper,
                 onSelect: (selectedChar) =>
                 {
                     _overlayVisible = false;

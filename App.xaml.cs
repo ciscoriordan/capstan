@@ -71,12 +71,16 @@ public partial class App : Application
             _overlay = new LanguageOverlay();
             Log("LanguageOverlay created");
 
+            // Hooks live on their own thread so a busy UI can never make Windows
+            // skip them (which let Caps Lock presses through and dropped switches).
+            HookThread.Start();
+
             _hook = new KeyboardHook(_overlay);
-            _hook.Install();
+            HookThread.Invoke(_hook.Install);
             Log("KeyboardHook installed");
 
             _accentHook = new AccentHook();
-            _accentHook.Install();
+            HookThread.Invoke(_accentHook.Install);
             Log("AccentHook installed");
 
             _mainWindow = new MainWindow();
@@ -156,8 +160,15 @@ public partial class App : Application
     {
         Log("App exiting");
         _trayIcon?.Dispose();
-        _hook?.Uninstall();
-        _accentHook?.Uninstall();
+        if (HookThread.Dispatcher != null)
+        {
+            HookThread.Invoke(() =>
+            {
+                _hook?.Uninstall();
+                _accentHook?.Uninstall();
+            });
+            HookThread.Stop();
+        }
         _showSignal?.Dispose();
         _instanceMutex?.ReleaseMutex();
         _instanceMutex?.Dispose();

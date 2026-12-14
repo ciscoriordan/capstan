@@ -49,6 +49,12 @@ public partial class MainWindow : Window
 
     private void RefreshLayoutList()
     {
+        // Capstan's own layout changes on every switch, which raises
+        // InputLanguageChanged. Only rebuild when the installed set really changed.
+        var installed = KeyboardLayoutItem.GetInstalledHkls();
+        if (installed.Count == _allLayouts.Count && _allLayouts.All(l => installed.Contains(l.Hkl)))
+            return;
+
         long? prevLayout1 = (Lang1Combo.SelectedItem as KeyboardLayoutItem)?.Hkl;
         long? prevLayout2 = (Lang2Combo.SelectedItem as KeyboardLayoutItem)?.Hkl;
 
@@ -442,6 +448,14 @@ public class KeyboardLayoutItem : System.ComponentModel.INotifyPropertyChanged
 
     [DllImport("user32.dll")]
     private static extern int GetKeyboardLayoutList(int nBuff, IntPtr[] lpList);
+
+    public static HashSet<long> GetInstalledHkls()
+    {
+        int count = GetKeyboardLayoutList(0, null!);
+        var hkls = new IntPtr[Math.Max(count, 0)];
+        if (count > 0) GetKeyboardLayoutList(count, hkls);
+        return hkls.Select(h => h.ToInt64()).ToHashSet();
+    }
 
     public static List<KeyboardLayoutItem> GetInstalledLayouts()
     {
