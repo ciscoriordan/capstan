@@ -9,6 +9,7 @@ A Windows utility that repurposes the Caps Lock key for keyboard layout switchin
 - **Currency Symbols**: Long-press $ (or £, €, ¥) to quickly access other currency symbols
 - **On-screen Overlay**: Shows current layout when switching and accent options when long-pressing
 - **Shift for Case**: Hold Shift while the accent overlay is open to toggle between lowercase and uppercase accents
+- **Your Choice of Features**: Turn Caps Lock switching off to use Capstan for accents only, and set your own cycle order
 - **Background Operation**: Runs quietly in the system tray
 
 ## Installation
@@ -66,7 +67,7 @@ Zip the `publish` folder for distribution.
 1. Run Capstan
 2. Choose your switching mode:
    - **Toggle between two favorites**: Select your two preferred layouts from the dropdowns — Caps Lock switches between just these two
-   - **Cycle through all layouts**: Caps Lock cycles through all keyboard layouts you have installed in Windows
+   - **Cycle through all layouts**: Caps Lock cycles through all keyboard layouts you have installed in Windows, in the order you set with the arrow buttons
 3. Click "Hide to Background"
 4. Press **Caps Lock** to switch layouts
 
@@ -91,7 +92,8 @@ Zip the `publish` folder for distribution.
 
 ## Notes
 
-- Caps Lock no longer toggles capitalization — use Shift for capitals
+- Caps Lock no longer toggles capitalization — use Shift for capitals, or press **Shift+Caps Lock** to turn real Caps Lock on or off
+- Only want accents? Untick "Use Caps Lock to switch keyboard layouts" and Caps Lock works normally
 - The app runs in the background after hiding
 - Right-click the system tray icon to access settings or exit
 - Settings are preserved between sessions

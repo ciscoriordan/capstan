@@ -20,7 +20,6 @@ public partial class MainWindow : Window
         try
         {
             App.Log("MainWindow initializing");
-            Settings.Load();
             bool firstRun = IsFirstRun();
             InitializeComponent();
             LoadAvailableLayouts();
@@ -69,20 +68,22 @@ public partial class MainWindow : Window
         // Store for overlay use
         Settings.InstalledLayouts = _allLayouts.ToDictionary(l => l.Hkl, l => l);
 
-        if (_allLayouts.Count < 2)
-        {
-            NormalUI.Visibility = Visibility.Collapsed;
-            SingleLangUI.Visibility = Visibility.Visible;
-            Settings.HookEnabled = false;
-            return;
-        }
-
-        NormalUI.Visibility = Visibility.Visible;
-        SingleLangUI.Visibility = Visibility.Collapsed;
-        Settings.HookEnabled = true;
-
+        CapsLockCheckbox.IsChecked = Settings.CapsLockSwitchEnabled;
         OverlayCheckbox.IsChecked = Settings.ShowOverlay;
         AccentCheckbox.IsChecked = Settings.AccentHoldEnabled;
+        CapsPanel.IsEnabled = Settings.CapsLockSwitchEnabled;
+
+        bool enoughLayouts = _allLayouts.Count >= 2;
+        Settings.HookEnabled = enoughLayouts;
+        SingleLangNotice.Visibility = enoughLayouts ? Visibility.Collapsed : Visibility.Visible;
+        LayoutOptionsPanel.Visibility = enoughLayouts ? Visibility.Visible : Visibility.Collapsed;
+
+        if (!enoughLayouts)
+        {
+            UpdateStatus();
+            _isLoading = false;
+            return;
+        }
 
         // Determine initial selections
         long layout1Hkl = selectLayout1 ?? Settings.Layout1;
@@ -105,9 +106,7 @@ public partial class MainWindow : Window
         UpdateDisabledItems();
 
         // Populate cycle list
-        Settings.AllLayoutsOrdered = _allLayouts;
-        var cycleItems = _allLayouts.Select((layout, index) => new { Index = $"{index + 1}.", Layout = layout }).ToList();
-        CycleLayoutsList.ItemsSource = cycleItems;
+        RefreshCycleList();
 
         // Set mode radio
         TwoFavoritesRadio.IsChecked = !Settings.CycleAllLayouts;
@@ -119,6 +118,10 @@ public partial class MainWindow : Window
         Lang2Combo.SelectionChanged -= OnLayoutSelectionChanged;
         Lang1Combo.SelectionChanged += OnLayoutSelectionChanged;
         Lang2Combo.SelectionChanged += OnLayoutSelectionChanged;
+
+        // Store the shown selections so Caps Lock works before the user touches the dropdowns.
+        SaveSettings();
+        UpdateStatus();
 
         _isLoading = false;
     }
@@ -209,6 +212,67 @@ public partial class MainWindow : Window
         Settings.Save();
     }
 
+    /// <summary>Installed layouts in the user's saved order; new layouts go last.</summary>
+    private void RefreshCycleList()
+    {
+        var ordered = _allLayouts
+            .OrderBy(l =>
+            {
+                int i = Settings.CycleOrder.IndexOf(l.Hkl);
+                return i < 0 ? int.MaxValue : i;
+            })
+            .ToList();
+
+        Settings.AllLayoutsOrdered = ordered;
+        CycleLayoutsList.ItemsSource = ordered
+            .Select((layout, index) => new CycleItem($"{index + 1}.", layout, index > 0, index < ordered.Count - 1))
+            .ToList();
+    }
+
+    private void MoveUp_Click(object sender, RoutedEventArgs e) => MoveCycleItem(sender, -1);
+
+    private void MoveDown_Click(object sender, RoutedEventArgs e) => MoveCycleItem(sender, +1);
+
+    private void MoveCycleItem(object sender, int delta)
+    {
+        if (sender is not FrameworkElement { Tag: long hkl }) return;
+
+        var order = Settings.AllLayoutsOrdered.Select(l => l.Hkl).ToList();
+        int index = order.IndexOf(hkl);
+        int target = index + delta;
+        if (index < 0 || target < 0 || target >= order.Count) return;
+
+        (order[index], order[target]) = (order[target], order[index]);
+        Settings.CycleOrder = order;
+        Settings.Save();
+        RefreshCycleList();
+    }
+
+    private void CapsLockCheckbox_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isLoading) return;
+        Settings.CapsLockSwitchEnabled = CapsLockCheckbox.IsChecked ?? true;
+        CapsPanel.IsEnabled = Settings.CapsLockSwitchEnabled;
+        Settings.Save();
+        UpdateStatus();
+    }
+
+    private void UpdateStatus()
+    {
+        bool caps = Settings.CapsLockSwitchEnabled && Settings.HookEnabled;
+        bool accents = Settings.AccentHoldEnabled;
+
+        (string text, bool ok) = (caps, accents) switch
+        {
+            (true, true) => ("✓ Running — Press Caps Lock to switch layouts, hold a key for accents", true),
+            (true, false) => ("✓ Running — Press Caps Lock to switch layouts", true),
+            (false, true) => ("✓ Running — Hold a key for accents (Caps Lock works normally)", true),
+            _ => ("Both features are off. Turn one on above.", false),
+        };
+        StatusText.Text = text;
+        StatusText.Foreground = ok ? System.Windows.Media.Brushes.Green : System.Windows.Media.Brushes.Gray;
+    }
+
     private void OverlayCheckbox_Changed(object sender, RoutedEventArgs e)
     {
         if (_isLoading) return;
@@ -221,6 +285,7 @@ public partial class MainWindow : Window
         if (_isLoading) return;
         Settings.AccentHoldEnabled = AccentCheckbox.IsChecked ?? true;
         Settings.Save();
+        UpdateStatus();
     }
 
     private void ModeRadio_Changed(object sender, RoutedEventArgs e)
@@ -310,6 +375,8 @@ public partial class MainWindow : Window
         Hide();
     }
 }
+
+public record CycleItem(string Index, KeyboardLayoutItem Layout, bool CanMoveUp, bool CanMoveDown);
 
 /// <summary>
 /// Represents an installed keyboard layout

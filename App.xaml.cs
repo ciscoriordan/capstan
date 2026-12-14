@@ -64,6 +64,7 @@ public partial class App : Application
         };
 
         Log("App starting");
+        Settings.Load();
 
         try
         {

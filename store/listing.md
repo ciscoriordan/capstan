@@ -13,15 +13,15 @@ Press Caps Lock to switch keyboard layouts instantly. Toggle between your two fa
 
 Hold down a letter to pick an accented version, the way it works on a Mac and on phones. Hold "e" and choose é, è, ê or ë with a number key, the arrow keys, or your mouse. Hold Shift for capitals. It works for vowels, many consonants, punctuation, currency symbols, and common Greek and Cyrillic letters.
 
-Capstan sits quietly in the system tray and can start with Windows.
+Only want accents? Turn Caps Lock switching off and Capstan leaves Caps Lock alone. Capstan sits quietly in the system tray and can start with Windows.
 
 Private by design: Capstan never records what you type. It has no network access, no analytics and no ads. Everything stays on your PC.
 
-Note: while Capstan is running, Caps Lock switches layouts instead of turning on capital letters. Use Shift for capitals, or quit Capstan from the tray icon.
+Note: with layout switching on, Caps Lock switches layouts instead of turning on capital letters. Press Shift+Caps Lock when you really want Caps Lock.
 
 ## Product features (one per line, max 20)
 Press Caps Lock to switch keyboard layouts
-Toggle between two favorite layouts or cycle through all of them
+Toggle between two favorite layouts or cycle through all of them in your own order
 On-screen overlay shows the current layout
 Hold a letter to choose accented characters
 Pick accents with number keys, arrow keys or the mouse
@@ -30,6 +30,7 @@ Quick access to currency symbols ($ € £ ¥ ₹ ₿ and more)
 Greek and Cyrillic accented letters
 Skips the accent picker in games
 Runs quietly in the system tray
+Accents-only mode leaves Caps Lock alone
 Optional start with Windows
 No telemetry, no ads, no network access
 
