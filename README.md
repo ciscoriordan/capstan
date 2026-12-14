@@ -13,9 +13,13 @@ A Windows utility that repurposes the Caps Lock key for keyboard layout switchin
 
 ## Installation
 
-### Easy Way (Recommended)
+### Microsoft Store (Recommended)
 
-1. Go to the [Releases](https://github.com/fr2019/capstan/releases) page
+Get Capstan from the Microsoft Store. It updates automatically and can start with Windows.
+
+### Portable download
+
+1. Go to the [Releases](https://github.com/ciscoriordan/capstan/releases) page
 2. Download the latest `Capstan-vX.X.X-win-x64.zip` file
 3. Extract to a folder of your choice (e.g., `C:\Capstan`)
 4. Run `Capstan.exe`
@@ -34,7 +38,7 @@ No .NET installation required — everything is included.
 
 1. Clone the repository:
    ```
-   git clone https://github.com/fr2019/capstan.git
+   git clone https://github.com/ciscoriordan/capstan.git
    ```
 
 2. Open `Capstan.sln` in Visual Studio 2022
@@ -50,6 +54,10 @@ dotnet publish Capstan.csproj -c Release -r win-x64 --self-contained true -p:Pub
 ```
 
 Zip the `publish` folder for distribution.
+
+### Microsoft Store package
+
+`packaging/build-msix.ps1` builds an MSIX bundle (x64 and arm64). The GitHub Actions **Build** workflow runs it on every push, and on a `v*` tag it also publishes the portable zip as a GitHub release. See [store/PARTNER_CENTER.md](store/PARTNER_CENTER.md) for the Store submission steps.
 
 ## Usage
 
@@ -96,12 +104,16 @@ Zip the `publish` folder for distribution.
 
 **App won't start**: Make sure you extracted all files from the zip, not just the .exe.
 
-**App crashes or behaves unexpectedly**: Check `capstan.log` in the same folder as `Capstan.exe` for error details. The log file is automatically kept under 1MB.
+**App crashes or behaves unexpectedly**: Check `%LOCALAPPDATA%\Capstan\capstan.log` for error details. The log file is automatically kept under 1MB.
 
 ## Logging
 
-Capstan writes diagnostic information to `capstan.log` in the application folder. This log:
-- Records app startup, shutdown, and errors
+Capstan writes diagnostic information to `%LOCALAPPDATA%\Capstan\capstan.log`. This log:
+- Records app startup, shutdown, and errors, never what you type
 - Helps diagnose crashes and unexpected behavior
 - Automatically resets when it exceeds 1MB
 - Can be safely deleted if not needed
+
+## Privacy
+
+Capstan never records keystrokes and makes no network connections. See [PRIVACY.md](PRIVACY.md).
