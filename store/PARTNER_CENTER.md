@@ -45,7 +45,7 @@ Do not sign the bundle; the Store signs it. To try the package on your own PC fi
 
 Open the product and click **Start submission**, then fill in each section:
 
-- **Pricing and availability**: choose your price (and an optional free trial). Markets: all.
+- **Pricing and availability**: base price **$10 USD** (Partner Center sets prices by tier; pick $9.99 or $10.00, whichever is listed). Other markets get matching local prices automatically. A free trial (for example 7 days) is optional but helps sales of paid utilities. Markets: all.
 - **Properties**: category Productivity (or Utilities & tools). Privacy policy URL: `https://github.com/ciscoriordan/capstan/blob/main/PRIVACY.md`. Support: `https://github.com/ciscoriordan/capstan/issues`.
 - **Age ratings**: complete the questionnaire. Capstan has no user-generated content, no sharing, no purchases inside the app, and no online features, so it should come out as 3+ / Everyone.
 - **Packages**: upload the `.msixbundle`. Device family: Windows 10/11 Desktop.
