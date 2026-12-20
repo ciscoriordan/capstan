@@ -15,6 +15,16 @@ public static class Settings
     public static long Layout2 { get; set; } = 0;
     public static bool ShowOverlay { get; set; } = true;
     public static bool HookEnabled { get; set; } = true;
+
+    /// <summary>
+    /// If false, Caps Lock behaves normally and Capstan only provides accents.
+    /// </summary>
+    public static bool CapsLockSwitchEnabled { get; set; } = true;
+
+    /// <summary>
+    /// User's preferred cycle order (HKLs). Layouts not listed go at the end.
+    /// </summary>
+    public static List<long> CycleOrder { get; set; } = new();
     
     /// <summary>
     /// If true, cycle through all layouts. If false, toggle between two favorites.
@@ -63,6 +73,20 @@ public static class Settings
             if (cycleAllVal != null)
                 CycleAllLayouts = Convert.ToInt32(cycleAllVal) != 0;
             
+            var capsVal = key.GetValue("CapsLockSwitchEnabled");
+            if (capsVal != null)
+                CapsLockSwitchEnabled = Convert.ToInt32(capsVal) != 0;
+
+            if (key.GetValue("CycleOrder") is string order && order.Length > 0)
+            {
+                CycleOrder = new List<long>();
+                foreach (string part in order.Split(','))
+                {
+                    if (long.TryParse(part, System.Globalization.NumberStyles.HexNumber, null, out long hkl))
+                        CycleOrder.Add(hkl);
+                }
+            }
+
             var accentVal = key.GetValue("AccentHoldEnabled");
             if (accentVal != null)
                 AccentHoldEnabled = Convert.ToInt32(accentVal) != 0;
@@ -91,6 +115,8 @@ public static class Settings
             key.SetValue("ShowOverlay", ShowOverlay ? 1 : 0, RegistryValueKind.DWord);
             key.SetValue("CycleAllLayouts", CycleAllLayouts ? 1 : 0, RegistryValueKind.DWord);
             key.SetValue("AccentHoldEnabled", AccentHoldEnabled ? 1 : 0, RegistryValueKind.DWord);
+            key.SetValue("CapsLockSwitchEnabled", CapsLockSwitchEnabled ? 1 : 0, RegistryValueKind.DWord);
+            key.SetValue("CycleOrder", string.Join(",", CycleOrder.ConvertAll(h => h.ToString("X"))), RegistryValueKind.String);
             
             App.Log($"Saved settings - Layout1={Layout1:X}, Layout2={Layout2:X}, ShowOverlay={ShowOverlay}, CycleAll={CycleAllLayouts}, Accent={AccentHoldEnabled}");
         }

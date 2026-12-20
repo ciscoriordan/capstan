@@ -1,0 +1,73 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      # Set these as repository variables (Settings > Secrets and variables > Actions > Variables)
+      # with the values from Partner Center > Product identity. Until then a placeholder
+      # identity is used, which is fine for checking the package builds.
+      STORE_IDENTITY_NAME: ${{ vars.STORE_IDENTITY_NAME || 'CapstanDev.Capstan' }}
+      STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER || 'CN=CapstanDev' }}
+      STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.STORE_PUBLISHER_DISPLAY_NAME || 'Capstan Dev' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Work out version
+        id: version
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like 'refs/tags/v*') {
+            $v = $env:GITHUB_REF_NAME.TrimStart('v')
+          } else {
+            $v = ([xml](Get-Content Capstan.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Build
+        run: dotnet build Capstan.csproj -c Release
+
+      - name: MSIX bundle (Store)
+        shell: pwsh
+        run: >
+          ./packaging/build-msix.ps1
+          -Version ${{ steps.version.outputs.version }}
+          -IdentityName "$env:STORE_IDENTITY_NAME"
+          -Publisher "$env:STORE_PUBLISHER"
+          -PublisherDisplayName "$env:STORE_PUBLISHER_DISPLAY_NAME"
+          -OutDir artifacts
+
+      - name: Portable zip (GitHub download)
+        shell: pwsh
+        run: |
+          $v = '${{ steps.version.outputs.version }}'
+          dotnet publish Capstan.csproj -c Release -r win-x64 --self-contained true `
+            -p:Version=$v -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
+          Compress-Archive -Path publish/* -DestinationPath "artifacts/Capstan-v$v-win-x64.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: capstan-${{ steps.version.outputs.version }}
+          path: artifacts/*
+
+      - name: GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/Capstan-v*-win-x64.zip
+          generate_release_notes: true

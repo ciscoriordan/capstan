@@ -9,13 +9,18 @@ A Windows utility that repurposes the Caps Lock key for keyboard layout switchin
 - **Currency Symbols**: Long-press $ (or £, €, ¥) to quickly access other currency symbols
 - **On-screen Overlay**: Shows current layout when switching and accent options when long-pressing
 - **Shift for Case**: Hold Shift while the accent overlay is open to toggle between lowercase and uppercase accents
+- **Your Choice of Features**: Turn Caps Lock switching off to use Capstan for accents only, and set your own cycle order
 - **Background Operation**: Runs quietly in the system tray
 
 ## Installation
 
-### Easy Way (Recommended)
+### Microsoft Store (Recommended)
 
-1. Go to the [Releases](https://github.com/fr2019/capstan/releases) page
+Get Capstan from the Microsoft Store. It updates automatically and can start with Windows.
+
+### Portable download
+
+1. Go to the [Releases](https://github.com/ciscoriordan/capstan/releases) page
 2. Download the latest `Capstan-vX.X.X-win-x64.zip` file
 3. Extract to a folder of your choice (e.g., `C:\Capstan`)
 4. Run `Capstan.exe`
@@ -34,7 +39,7 @@ No .NET installation required — everything is included.
 
 1. Clone the repository:
    ```
-   git clone https://github.com/fr2019/capstan.git
+   git clone https://github.com/ciscoriordan/capstan.git
    ```
 
 2. Open `Capstan.sln` in Visual Studio 2022
@@ -51,6 +56,10 @@ dotnet publish Capstan.csproj -c Release -r win-x64 --self-contained true -p:Pub
 
 Zip the `publish` folder for distribution.
 
+### Microsoft Store package
+
+`packaging/build-msix.ps1` builds an MSIX bundle (x64 and arm64). The GitHub Actions **Build** workflow runs it on every push, and on a `v*` tag it also publishes the portable zip as a GitHub release. See [store/PARTNER_CENTER.md](store/PARTNER_CENTER.md) for the Store submission steps.
+
 ## Usage
 
 ### Layout Switching
@@ -58,7 +67,7 @@ Zip the `publish` folder for distribution.
 1. Run Capstan
 2. Choose your switching mode:
    - **Toggle between two favorites**: Select your two preferred layouts from the dropdowns — Caps Lock switches between just these two
-   - **Cycle through all layouts**: Caps Lock cycles through all keyboard layouts you have installed in Windows
+   - **Cycle through all layouts**: Caps Lock cycles through all keyboard layouts you have installed in Windows, in the order you set with the arrow buttons
 3. Click "Hide to Background"
 4. Press **Caps Lock** to switch layouts
 
@@ -83,7 +92,8 @@ Zip the `publish` folder for distribution.
 
 ## Notes
 
-- Caps Lock no longer toggles capitalization — use Shift for capitals
+- Caps Lock no longer toggles capitalization — use Shift for capitals, or press **Shift+Caps Lock** to turn real Caps Lock on or off
+- Only want accents? Untick "Use Caps Lock to switch keyboard layouts" and Caps Lock works normally
 - The app runs in the background after hiding
 - Right-click the system tray icon to access settings or exit
 - Settings are preserved between sessions
@@ -96,12 +106,16 @@ Zip the `publish` folder for distribution.
 
 **App won't start**: Make sure you extracted all files from the zip, not just the .exe.
 
-**App crashes or behaves unexpectedly**: Check `capstan.log` in the same folder as `Capstan.exe` for error details. The log file is automatically kept under 1MB.
+**App crashes or behaves unexpectedly**: Check `%LOCALAPPDATA%\Capstan\capstan.log` for error details. The log file is automatically kept under 1MB.
 
 ## Logging
 
-Capstan writes diagnostic information to `capstan.log` in the application folder. This log:
-- Records app startup, shutdown, and errors
+Capstan writes diagnostic information to `%LOCALAPPDATA%\Capstan\capstan.log`. This log:
+- Records app startup, shutdown, and errors, never what you type
 - Helps diagnose crashes and unexpected behavior
 - Automatically resets when it exceeds 1MB
 - Can be safely deleted if not needed
+
+## Privacy
+
+Capstan never records keystrokes and makes no network connections. See [PRIVACY.md](PRIVACY.md).

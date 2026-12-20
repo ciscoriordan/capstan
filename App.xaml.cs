@@ -1,6 +1,6 @@
 using System;
 using System.Drawing;
-using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using Forms = System.Windows.Forms;
@@ -15,11 +15,35 @@ public partial class App : Application
     private Forms.NotifyIcon? _trayIcon;
     private MainWindow? _mainWindow;
 
-    private static string LogPath => Path.Combine(AppContext.BaseDirectory, "capstan.log");
+    // Per-user names: one Capstan per signed-in user.
+    private static readonly string InstanceName = $"Local\\Capstan-{Environment.UserName}";
+    private Mutex? _instanceMutex;
+    private EventWaitHandle? _showSignal;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        _instanceMutex = new Mutex(initiallyOwned: true, InstanceName + "-mutex", out bool isFirstInstance);
+        if (!isFirstInstance)
+        {
+            // Already running: ask that instance to show its window, then quit.
+            try
+            {
+                using var signal = EventWaitHandle.OpenExisting(InstanceName + "-show");
+                signal.Set();
+            }
+            catch { }
+
+            _instanceMutex.Dispose();
+            _instanceMutex = null;
+            Shutdown();
+            return;
+        }
+
+        _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, InstanceName + "-show");
+        ThreadPool.RegisterWaitForSingleObject(_showSignal, (_, _) =>
+            Dispatcher.BeginInvoke(ShowMainWindow), null, Timeout.Infinite, executeOnlyOnce: false);
 
         // Global exception handlers
         AppDomain.CurrentDomain.UnhandledException += (s, args) =>
@@ -40,36 +64,30 @@ public partial class App : Application
         };
 
         Log("App starting");
+        Settings.Load();
 
         try
         {
             _overlay = new LanguageOverlay();
             Log("LanguageOverlay created");
 
+            // Hooks live on their own thread so a busy UI can never make Windows
+            // skip them (which let Caps Lock presses through and dropped switches).
+            HookThread.Start();
+
             _hook = new KeyboardHook(_overlay);
-            _hook.Install();
+            HookThread.Invoke(_hook.Install);
             Log("KeyboardHook installed");
 
             _accentHook = new AccentHook();
-            _accentHook.Install();
+            HookThread.Invoke(_accentHook.Install);
             Log("AccentHook installed");
 
             _mainWindow = new MainWindow();
             Log("MainWindow created");
 
-            // Check if started with --minimized (e.g., from Windows startup)
-            bool startMinimized = false;
-            foreach (string arg in e.Args)
-            {
-                if (arg.Equals("--minimized", StringComparison.OrdinalIgnoreCase) ||
-                    arg.Equals("/minimized", StringComparison.OrdinalIgnoreCase))
-                {
-                    startMinimized = true;
-                    break;
-                }
-            }
-
-            if (!startMinimized)
+            // Stay in the tray when Windows starts us at sign-in
+            if (!StartupManager.LaunchedAtStartup(e.Args))
             {
                 _mainWindow.Show();
             }
@@ -97,20 +115,26 @@ public partial class App : Application
         {
             if (e.Button == Forms.MouseButtons.Left)
             {
-                _mainWindow?.Show();
-                _mainWindow?.Activate();
+                ShowMainWindow();
             }
         };
 
         var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Open", null, (s, e) =>
-        {
-            _mainWindow?.Show();
-            _mainWindow?.Activate();
-        });
+        menu.Items.Add("Open", null, (s, e) => ShowMainWindow());
         menu.Items.Add("Exit", null, (s, e) => Shutdown());
 
         _trayIcon.ContextMenuStrip = menu;
+    }
+
+    private void ShowMainWindow()
+    {
+        if (_mainWindow == null) return;
+        _mainWindow.Show();
+        if (_mainWindow.WindowState == WindowState.Minimized)
+        {
+            _mainWindow.WindowState = WindowState.Normal;
+        }
+        _mainWindow.Activate();
     }
 
     private Icon LoadIconFromResource()
@@ -136,24 +160,21 @@ public partial class App : Application
     {
         Log("App exiting");
         _trayIcon?.Dispose();
-        _hook?.Uninstall();
-        _accentHook?.Uninstall();
+        if (HookThread.Dispatcher != null)
+        {
+            HookThread.Invoke(() =>
+            {
+                _hook?.Uninstall();
+                _accentHook?.Uninstall();
+            });
+            HookThread.Stop();
+        }
+        _showSignal?.Dispose();
+        _instanceMutex?.ReleaseMutex();
+        _instanceMutex?.Dispose();
+        AppLog.Flush(TimeSpan.FromSeconds(1));
         base.OnExit(e);
     }
 
-    public static void Log(string message)
-    {
-        try
-        {
-            // Keep log under 1MB - delete if too big
-            if (File.Exists(LogPath) && new FileInfo(LogPath).Length > 1_000_000)
-            {
-                File.Delete(LogPath);
-            }
-
-            string line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} | {message}";
-            File.AppendAllText(LogPath, line + Environment.NewLine);
-        }
-        catch { }
-    }
+    public static void Log(string message) => AppLog.Write(message);
 }

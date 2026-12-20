@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using Microsoft.Win32;
@@ -19,9 +20,10 @@ public partial class MainWindow : Window
         try
         {
             App.Log("MainWindow initializing");
-            Settings.Load();
+            bool firstRun = IsFirstRun();
             InitializeComponent();
             LoadAvailableLayouts();
+            _ = InitStartupCheckboxAsync(firstRun);
 
             // Monitor for language changes
             InputLanguageManager.Current.InputLanguageChanged += OnInputLanguageChanged;
@@ -47,6 +49,12 @@ public partial class MainWindow : Window
 
     private void RefreshLayoutList()
     {
+        // Capstan's own layout changes on every switch, which raises
+        // InputLanguageChanged. Only rebuild when the installed set really changed.
+        var installed = KeyboardLayoutItem.GetInstalledHkls();
+        if (installed.Count == _allLayouts.Count && _allLayouts.All(l => installed.Contains(l.Hkl)))
+            return;
+
         long? prevLayout1 = (Lang1Combo.SelectedItem as KeyboardLayoutItem)?.Hkl;
         long? prevLayout2 = (Lang2Combo.SelectedItem as KeyboardLayoutItem)?.Hkl;
 
@@ -66,38 +74,21 @@ public partial class MainWindow : Window
         // Store for overlay use
         Settings.InstalledLayouts = _allLayouts.ToDictionary(l => l.Hkl, l => l);
 
-        if (_allLayouts.Count < 2)
-        {
-            NormalUI.Visibility = Visibility.Collapsed;
-            SingleLangUI.Visibility = Visibility.Visible;
-            Settings.HookEnabled = false;
-            return;
-        }
-
-        NormalUI.Visibility = Visibility.Visible;
-        SingleLangUI.Visibility = Visibility.Collapsed;
-        Settings.HookEnabled = true;
-
+        CapsLockCheckbox.IsChecked = Settings.CapsLockSwitchEnabled;
         OverlayCheckbox.IsChecked = Settings.ShowOverlay;
         AccentCheckbox.IsChecked = Settings.AccentHoldEnabled;
+        CapsPanel.IsEnabled = Settings.CapsLockSwitchEnabled;
 
-        // Initialize startup checkbox - default to enabled on first run
-        bool startupEnabled = IsStartupEnabled();
-        bool firstRun = IsFirstRun();
+        bool enoughLayouts = _allLayouts.Count >= 2;
+        Settings.HookEnabled = enoughLayouts;
+        SingleLangNotice.Visibility = enoughLayouts ? Visibility.Collapsed : Visibility.Visible;
+        LayoutOptionsPanel.Visibility = enoughLayouts ? Visibility.Visible : Visibility.Collapsed;
 
-        if (firstRun)
+        if (!enoughLayouts)
         {
-            // On first run, enable startup by default
-            StartupCheckbox.IsChecked = true;
-            if (!startupEnabled)
-            {
-                SetStartupEnabled(true);
-            }
-            MarkFirstRunComplete();
-        }
-        else
-        {
-            StartupCheckbox.IsChecked = startupEnabled;
+            UpdateStatus();
+            _isLoading = false;
+            return;
         }
 
         // Determine initial selections
@@ -121,9 +112,7 @@ public partial class MainWindow : Window
         UpdateDisabledItems();
 
         // Populate cycle list
-        Settings.AllLayoutsOrdered = _allLayouts;
-        var cycleItems = _allLayouts.Select((layout, index) => new { Index = $"{index + 1}.", Layout = layout }).ToList();
-        CycleLayoutsList.ItemsSource = cycleItems;
+        RefreshCycleList();
 
         // Set mode radio
         TwoFavoritesRadio.IsChecked = !Settings.CycleAllLayouts;
@@ -135,6 +124,10 @@ public partial class MainWindow : Window
         Lang2Combo.SelectionChanged -= OnLayoutSelectionChanged;
         Lang1Combo.SelectionChanged += OnLayoutSelectionChanged;
         Lang2Combo.SelectionChanged += OnLayoutSelectionChanged;
+
+        // Store the shown selections so Caps Lock works before the user touches the dropdowns.
+        SaveSettings();
+        UpdateStatus();
 
         _isLoading = false;
     }
@@ -225,6 +218,67 @@ public partial class MainWindow : Window
         Settings.Save();
     }
 
+    /// <summary>Installed layouts in the user's saved order; new layouts go last.</summary>
+    private void RefreshCycleList()
+    {
+        var ordered = _allLayouts
+            .OrderBy(l =>
+            {
+                int i = Settings.CycleOrder.IndexOf(l.Hkl);
+                return i < 0 ? int.MaxValue : i;
+            })
+            .ToList();
+
+        Settings.AllLayoutsOrdered = ordered;
+        CycleLayoutsList.ItemsSource = ordered
+            .Select((layout, index) => new CycleItem($"{index + 1}.", layout, index > 0, index < ordered.Count - 1))
+            .ToList();
+    }
+
+    private void MoveUp_Click(object sender, RoutedEventArgs e) => MoveCycleItem(sender, -1);
+
+    private void MoveDown_Click(object sender, RoutedEventArgs e) => MoveCycleItem(sender, +1);
+
+    private void MoveCycleItem(object sender, int delta)
+    {
+        if (sender is not FrameworkElement { Tag: long hkl }) return;
+
+        var order = Settings.AllLayoutsOrdered.Select(l => l.Hkl).ToList();
+        int index = order.IndexOf(hkl);
+        int target = index + delta;
+        if (index < 0 || target < 0 || target >= order.Count) return;
+
+        (order[index], order[target]) = (order[target], order[index]);
+        Settings.CycleOrder = order;
+        Settings.Save();
+        RefreshCycleList();
+    }
+
+    private void CapsLockCheckbox_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isLoading) return;
+        Settings.CapsLockSwitchEnabled = CapsLockCheckbox.IsChecked ?? true;
+        CapsPanel.IsEnabled = Settings.CapsLockSwitchEnabled;
+        Settings.Save();
+        UpdateStatus();
+    }
+
+    private void UpdateStatus()
+    {
+        bool caps = Settings.CapsLockSwitchEnabled && Settings.HookEnabled;
+        bool accents = Settings.AccentHoldEnabled;
+
+        (string text, bool ok) = (caps, accents) switch
+        {
+            (true, true) => ("✓ Running — Press Caps Lock to switch layouts, hold a key for accents", true),
+            (true, false) => ("✓ Running — Press Caps Lock to switch layouts", true),
+            (false, true) => ("✓ Running — Hold a key for accents (Caps Lock works normally)", true),
+            _ => ("Both features are off. Turn one on above.", false),
+        };
+        StatusText.Text = text;
+        StatusText.Foreground = ok ? System.Windows.Media.Brushes.Green : System.Windows.Media.Brushes.Gray;
+    }
+
     private void OverlayCheckbox_Changed(object sender, RoutedEventArgs e)
     {
         if (_isLoading) return;
@@ -237,6 +291,7 @@ public partial class MainWindow : Window
         if (_isLoading) return;
         Settings.AccentHoldEnabled = AccentCheckbox.IsChecked ?? true;
         Settings.Save();
+        UpdateStatus();
     }
 
     private void ModeRadio_Changed(object sender, RoutedEventArgs e)
@@ -253,46 +308,39 @@ public partial class MainWindow : Window
         Settings.Save();
     }
 
-    private void StartupCheckbox_Changed(object sender, RoutedEventArgs e)
+    private bool _updatingStartupCheckbox;
+
+    private async Task InitStartupCheckboxAsync(bool firstRun)
     {
-        if (_isLoading) return;
-        SetStartupEnabled(StartupCheckbox.IsChecked ?? true);
+        // Turn on "Run at startup" the first time the user opens the app;
+        // after that, respect whatever they chose (including in Task Manager).
+        bool enabled = firstRun
+            ? await StartupManager.SetEnabledAsync(true)
+            : await StartupManager.IsEnabledAsync();
+        SetStartupCheckbox(enabled);
     }
 
-    private static void SetStartupEnabled(bool enabled)
+    private void SetStartupCheckbox(bool value)
     {
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", writable: true);
-            if (key == null) return;
-
-            if (enabled)
-            {
-                string exePath = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName ?? "";
-                if (!string.IsNullOrEmpty(exePath))
-                {
-                    // Add --minimized flag so it starts in background
-                    key.SetValue("Capstan", $"\"{exePath}\" --minimized");
-                }
-            }
-            else
-            {
-                key.DeleteValue("Capstan", throwOnMissingValue: false);
-            }
-        }
-        catch { }
+        _updatingStartupCheckbox = true;
+        StartupCheckbox.IsChecked = value;
+        _updatingStartupCheckbox = false;
     }
 
-    private static bool IsStartupEnabled()
+    private async void StartupCheckbox_Changed(object sender, RoutedEventArgs e)
     {
-        try
+        if (_isLoading || _updatingStartupCheckbox) return;
+        bool requested = StartupCheckbox.IsChecked ?? false;
+        bool actual = await StartupManager.SetEnabledAsync(requested);
+        if (actual != requested)
         {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
-            return key?.GetValue("Capstan") != null;
-        }
-        catch
-        {
-            return false;
+            SetStartupCheckbox(actual);
+            if (requested)
+            {
+                MessageBox.Show(this,
+                    "Windows didn't allow Capstan to run at startup. If you turned it off in Task Manager > Startup apps, turn it back on there.",
+                    "Capstan", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
         }
     }
 
@@ -307,15 +355,6 @@ public partial class MainWindow : Window
         {
             return true;
         }
-    }
-
-    private static void MarkFirstRunComplete()
-    {
-        try
-        {
-            Registry.CurrentUser.CreateSubKey(@"Software\Capstan");
-        }
-        catch { }
     }
 
     private void OpenLanguageSettings_Click(object sender, RoutedEventArgs e)
@@ -342,6 +381,8 @@ public partial class MainWindow : Window
         Hide();
     }
 }
+
+public record CycleItem(string Index, KeyboardLayoutItem Layout, bool CanMoveUp, bool CanMoveDown);
 
 /// <summary>
 /// Represents an installed keyboard layout
@@ -407,6 +448,14 @@ public class KeyboardLayoutItem : System.ComponentModel.INotifyPropertyChanged
 
     [DllImport("user32.dll")]
     private static extern int GetKeyboardLayoutList(int nBuff, IntPtr[] lpList);
+
+    public static HashSet<long> GetInstalledHkls()
+    {
+        int count = GetKeyboardLayoutList(0, null!);
+        var hkls = new IntPtr[Math.Max(count, 0)];
+        if (count > 0) GetKeyboardLayoutList(count, hkls);
+        return hkls.Select(h => h.ToInt64()).ToHashSet();
+    }
 
     public static List<KeyboardLayoutItem> GetInstalledLayouts()
     {
